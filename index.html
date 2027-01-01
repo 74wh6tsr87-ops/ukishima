@@ -773,6 +773,7 @@ body.menu.vsel .wrap{position:relative;max-width:min(1500px,max(1180px,150svh))}
         <li><b>色違い</b>：キャラ選択画面の四角い色見本（Cキー、コントローラーはジャンプボタン）で、キャラごとに4色から選べます。見た目だけの違いで、強さは同じです。</li>
         <li><b>つかみ・投げ</b>：地上でガードしながら弱攻撃（Shift+J）、またはGキー・「つかみ」ボタンで相手をつかみます（ガード中の相手もつかめます）。つかんだ間は、方向キー（前・後ろ・上・下）で4種類の投げ、弱攻撃でつかみ打撃（連打で追加ダメージ）。何も押さないと自動で前へ投げます。走っている途中なら、滑りこみながらつかむ「ダッシュつかみ」。走りながら反対の方向とつかみを押すと、腕が長く届く「振り向きつかみ」になります。空振りすると隙が大きくなります。</li>
         <li><b>コンボトライアル</b>：キャラごとに7〜14個のコンボ課題があり、最後の「魅せ」は、いろいろな技をおしゃれにつなぐ見栄え重視の課題です。0％近くから撃墜までつなぐ「即死」に挑めるキャラもいます。景虎には、相手の攻撃を下必殺で受け流して始める課題も2つあります。画面に出る順番どおりに技を当て、最後までつなげば成功です。相手が一度も動けない速さでつなぐと「確定コンボ」になり、相手が回避を連打していても抜けられません。「お手本」で、実際の入力を見られます。</li>
+        <li><b>復帰技の崖つかみ</b>：上必殺などの復帰技で島の側面や斜めの裏側に当たると、面に沿って崖の方へ滑り、手が届けば昇っている途中でもつかみます。</li>
         <li><b>先行入力</b>：技の途中や着地のすき、吹っ飛び中に少し早く押しても、動けるようになった瞬間に技が出ます。受付は攻撃・必殺・つかみが12フレーム（0.2秒）、ジャンプが15フレーム（0.25秒）、投げた後は24フレーム（0.4秒）で、ボタンを押しっぱなしにすれば、もっと早く押しても出ます。ジャンプと攻撃を同時に押すと、小ジャンプからすぐ空中攻撃が出ます。</li>
         <li><b>スティック操作</b>：スマホでは、画面の下の「操作」で十字とスティックを切り替えられます。スティックは軽く倒すと歩き、深く倒すと走り、同じ方向へ素早く2回倒すとステップです。コントローラーのスティックも同じです。「ボタン設定」で、ボタンの割り当てと透明度を変えられます。</li>
         <li><b>反転スマッシュ</b>：後ろを入れながら、または後ろを入れた直後に横・上・下のスマッシュを出すと、後ろ向きに出ます。走っている途中なら、走った勢いのまま滑りながら裏返ります。シンも、この時だけは相手に背を向けて出せます（技が終わると向き直ります）。</li>
@@ -3692,13 +3693,29 @@ function wallNear(f, n) {   // このまま飛ぶと n フレーム以内に島�
   for (let i = 0; i < n; i++) { v = Math.min(v + g, 22); w *= .975; const y0 = y; x += w; y += v; if (y0 <= MAIN.y + .5 && y >= MAIN.y && x > MAIN.x1 - 3 && x < MAIN.x2 + 3) return false; if (y > MAIN.y + 1) { const q = isleTouch(x, y); if (q) return w * q[1] + v * q[2] < -WB_V; } }
   return false;
 }
+/* 復帰技で島の側面や斜めの裏側に当たった時: 面に沿って崖の方へ滑り、手が届けば昇っている途中でもつかむ */
+const LS_N = 10, LS_IN = 74, LS_OUT = 42, LS_Y = 112, LS_FAR = 150;
+const lsNo = { w: 1, s: 1, ds: 1, a: 1, m: 1, thr: 1, grab: 1 };
+function lsRec(f) {   // 1: 上必殺 / 2: 動きのある必殺 / 3: 何もせず落ちている / 0: 対象外
+  if (f.stun > 0 || f.heldBy || f.dead || f.roll > 0 || f.wt > 0) return 0; const a = f.atk; if (!a) return f.dodgeT > 0 ? 0 : f.vy >= -1 ? 3 : f.upUsed ? 1 : 0; if (a.up) return 1; return a.grab || a.thr || lsNo[a.kind] || a.charging ? 0 : 2;
+}
+function lsHit(f, nx, ny, px, vx, vy) {
+  const k = lsRec(f), sd = px < 400 ? -1 : 1, ex = sd < 0 ? MAIN.x1 : MAIN.x2, far = (px - ex) * -sd; if (!k || k === 2 && Math.hypot(vx, vy) < 3 || far > LS_FAR) return false; f.lsT = LS_N; f.lsS = sd; f.lsK = k;
+  if (k === 3 || ny < .12 || vy > 1 && k !== 1) return false;   // 裏側に当たった時だけ滑る。横の面は今まで通り
+  const s = Math.min(9, Math.max(5, Math.hypot(vx, vy) * .9)), tx = sd * Math.abs(ny), ty = -Math.abs(nx), x0 = f.x, y0 = f.y; f.vx = tx * s; f.vy = ty * s; f.x += tx * s * .8 + sd * .6; f.y += ty * s * .8; if (isleNear(f.x, f.y - 24)[0] < -4) { f.x = x0; f.y = y0; } return true;
+}
+function lsGrab(f) {
+  if (!(f.lsT > 0)) return; f.lsT--; const k = lsRec(f); if (!k || f.onGround || f.ledge) return; const sd = f.lsS, ex = sd < 0 ? MAIN.x1 : MAIN.x2, d = (f.x - ex) * sd, dy = f.y - MAIN.y, r = k === 3 ? .62 : 1;
+  if (dy < 2 || dy > (f.atk && f.atk.wvq ? 146 : LS_Y) * (k === 3 ? .8 : 1) || d < -LS_IN * r || d > LS_OUT) return; const q = [f.x, f.y, f.vx, f.vy, f.atk, f.ledgeCd]; if (f.ledgeCd > 0) return;
+  f.x = ex + sd * 15; f.y = MAIN.y + 40; f.vx = 0; f.vy = .1; f.atk = null; tryLedge(f); if (f.ledge) { f.lsT = 0; return; } [f.x, f.y, f.vx, f.vy, f.atk, f.ledgeCd] = q;
+}
 function isleHit(f) {   // 島の本体から押し出す。吹っ飛び中に強くぶつかったら、受け身かはね返り
   if (f.y <= MAIN.y + .5) return;
   const c = isleNear(f.x, f.y - 24); if (c[0] < -26) {   // ワープなどで中へ入り込んだ: 上から来たなら床の上、ほかは元の位置
-    if (f.prevY <= MAIN.y + .5) { f.y = MAIN.y; f.vy = 0; f.onGround = true; f.plat = MAIN; return; } if (!isleTouch(f.prevX, f.prevY)) { f.x = f.prevX; f.y = f.prevY; }
+    if (f.prevY <= MAIN.y + .5) { f.y = MAIN.y; f.vy = 0; f.onGround = true; f.plat = MAIN; return; } if (lsRec(f)) { f.lsT = LS_N; f.lsS = f.prevX < 400 ? -1 : 1; } if (!isleTouch(f.prevX, f.prevY)) { f.x = f.prevX; f.y = f.prevY; }
   }
   let nx = 0, ny = 0, px = 0, py = 0; for (let k = 0; k < 4; k++) { const q = isleTouch(f.x, f.y); if (!q) break; const p = BODY_R - q[0] + .01; f.x += q[1] * p; f.y += q[2] * p; nx = q[1]; ny = q[2]; px = q[3]; py = q[4]; if (f.y <= MAIN.y) break; }
-  if (!nx && !ny) return; const vn = f.vx * nx + f.vy * ny; if (vn >= 0) return;
+  if (!nx && !ny) return; const vn = f.vx * nx + f.vy * ny; if (!(f.stun > 0) && lsHit(f, nx, ny, px, f.vx, f.vy)) return; if (vn >= 0) return;
   if (f.stun > 0) {
     if (f.wbW && Math.abs(nx) > .5 && vn < -2 && other(f).c.id === 15) { wvWall(f, nx, px, py); return; }
     if (vn < -WB_V && f.y > MAIN.y + 6) {
@@ -9882,7 +9899,7 @@ function stepFighter(f, inp, pr, o) {
   if (f.onGround && Math.abs(f.vx) > .4) f.anim += Math.abs(f.vx) * .17;
 
   if (!f.onGround && !f.heldBy) isleHit(f);
-  if (!f.onGround) tryLedge(f);
+  if (!f.onGround) { tryLedge(f); lsGrab(f); } else f.lsT = 0;
   if (f.c.id === 15 && !(f.stun > 0) && f.y < BLAST.t + 34 && f.vy < 0) { f.y = Math.max(f.y, BLAST.t + 26); f.vy = 0; }
   if (f.x < BLAST.l || f.x > BLAST.r || f.y < BLAST.t || f.y > BLAST.b) ko(f, o);
 }
